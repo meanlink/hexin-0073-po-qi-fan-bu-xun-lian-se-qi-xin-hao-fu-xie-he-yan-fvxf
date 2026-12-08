@@ -4,7 +4,7 @@ from core.access import allow
 from core.db import transaction
 from domain.arrangements import LayoutForm, arrange
 from domain.catalog import SceneForm, cards, deck, register
-from domain.evidence import examples
+from domain.plates import active_plate, examples_for
 from domain.witnesses import catalogue
 
 router = APIRouter(tags=["Synthetic canvas signals"])
@@ -19,7 +19,9 @@ def flag_stock(code: str, _user=Depends(allow())):
 @router.get("/teaching-cues")
 def classroom_references(_user=Depends(allow())):
     with transaction() as conn:
-        return examples(conn)
+        current = active_plate(conn)
+        return {"plate_code": current["code"], "label": current["label"],
+                "examples": examples_for(conn, current["code"])}
 
 
 @router.post("/scenes", status_code=201)

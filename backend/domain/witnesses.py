@@ -4,7 +4,8 @@ from psycopg.types.json import Jsonb
 from core.errors import DomainError
 from domain.arrangements import active, mounted
 from domain.catalog import scene
-from domain.evidence import reading
+from domain.evidence import readings_for_turn
+from domain.plates import active_plate
 
 
 class WitnessForm(BaseModel):
@@ -17,21 +18,39 @@ def present(conn, code, form, actor):
     current = active(conn, code)
     if current["id"] != form.turn_id:
         raise DomainError(409, "Only the newest visible arrangement can be witnessed")
-    if reading(conn, current["id"])["disposition"] != "awaiting_witness":
+    plate_code = active_plate(conn)["code"]
+    slip = next(
+        (row for row in readings_for_turn(conn, current["id"]) if row["plate_code"] == plate_code),
+        None,
+    )
+    if slip is None:
+        raise DomainError(409, "Run a cue reading on the active sample plate before witnessing")
+    if slip["disposition"] != "awaiting_witness":
         raise DomainError(409, "Occluded or mismatched flag presentations must be rearranged")
     if form.read_flags != [flag["flag_code"] for flag in mounted(conn, current["id"])]:
         raise DomainError(409, "Witnessed face order must match the independently read flag sequence")
     return conn.execute(
-        "INSERT INTO witnessed_views (turn_id,read_flags,teacher) VALUES (%s,%s,%s) RETURNING *",
-        (current["id"], Jsonb(form.read_flags), actor),
+        """INSERT INTO witnessed_views (turn_id,plate_code,read_flags,teacher)
+           VALUES (%s,%s,%s,%s) RETURNING *""",
+        (current["id"], plate_code, Jsonb(form.read_flags), actor),
     ).fetchone()
 
 
 def catalogue(conn, code):
     item = scene(conn, code)
     turns = conn.execute(
-        """SELECT t.*,c.disposition,c.inferred_cue,r.teacher,r.read_flags FROM presentation_turns t
-           LEFT JOIN cue_readings c ON c.turn_id=t.id LEFT JOIN witnessed_views r ON r.turn_id=t.id
-           WHERE t.scene_code=%s ORDER BY t.revision""", (code,),
+        "SELECT * FROM presentation_turns WHERE scene_code=%s ORDER BY revision", (code,),
     ).fetchall()
-    return {**item, "turns": turns}
+    history = []
+    for turn in turns:
+        readings = conn.execute(
+            """SELECT r.plate_code,r.inferred_cue,r.cue_probability,r.disposition,r.recipe_digest
+               FROM cue_readings r WHERE r.turn_id=%s ORDER BY r.plate_code""",
+            (turn["id"],),
+        ).fetchall()
+        witness = conn.execute(
+            "SELECT plate_code,read_flags,teacher FROM witnessed_views WHERE turn_id=%s",
+            (turn["id"],),
+        ).fetchone()
+        history.append({**turn, "readings": readings, "witness": witness})
+    return {**item, "turns": history}

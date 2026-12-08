@@ -1,5 +1,7 @@
 from psycopg.types.json import Jsonb
 
+from domain.plates import STARTER_PLATE
+
 FLAGS = {
     "FLAG-A1": ("amber", "stripe"), "FLAG-T1": ("turquoise", "dot"),
     "FLAG-A2": ("amber", "diamond"), "FLAG-P1": ("plum", "dot"),
@@ -36,8 +38,8 @@ def seed(conn):
                ON CONFLICT (code) DO NOTHING""", [(code, *attributes) for code, attributes in FLAGS.items()],
         )
         cursor.executemany(
-            """INSERT INTO cue_examples (ref,cue,ordered_marks) VALUES (%s,%s,%s)
+            """INSERT INTO cue_examples (ref,cue,ordered_marks,plate_code) VALUES (%s,%s,%s,%s)
                ON CONFLICT (ref) DO NOTHING""",
-            [(f"CLASS-{label.upper()}-{i+1}", label, Jsonb(marks(order)))
+            [(f"CLASS-{label.upper()}-{i+1}", label, Jsonb(marks(order)), STARTER_PLATE)
              for label, examples in EXAMPLES.items() for i, order in enumerate(examples)],
         )

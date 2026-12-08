@@ -9,10 +9,11 @@ router = APIRouter(tags=["Worker"])
 JOB_FIELDS = "id, kind, status, result, error, created_at, completed_at"
 
 
-def enqueue(conn, kind: str, payload: dict) -> dict:
+def enqueue(conn, kind: str, payload: dict, dedupe_key: str | None = None) -> dict:
     return conn.execute(
-        "INSERT INTO jobs (kind,payload) VALUES (%s,%s) RETURNING id, kind, status",
-        (kind, Jsonb(payload)),
+        "INSERT INTO jobs (kind,payload,dedupe_key) VALUES (%s,%s,%s) "
+        "RETURNING id, kind, status",
+        (kind, Jsonb(payload), dedupe_key),
     ).fetchone()
 
 
